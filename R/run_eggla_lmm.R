@@ -71,7 +71,7 @@
 #'     working_directory = tempdir()
 #'   )
 #' }
-run_eggla_lmm <- function(
+run_eggla_lmm_rev1 <- function(
   data,
   id_variable,
   age_days_variable,
@@ -132,7 +132,7 @@ run_eggla_lmm <- function(
   }
   if (is.null(age_days_variable)) {
     data[
-      j = egg_agedays := floor(egg_ageyears * 365.25)
+      j = egg_agedays := floor(egg_ageyears)
     ]
   } else {
     data.table::setnames(
