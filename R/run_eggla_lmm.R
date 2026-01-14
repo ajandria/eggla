@@ -96,7 +96,8 @@ run_eggla_lmm <- function(
   parallel_n_chunks = 1,
   working_directory = getwd(),
   quiet = FALSE,
-  clean = TRUE
+  clean = TRUE,
+  bmi_variable = NULL
 ) {
   HEIGHTCM <- WEIGHTKG <- bmi <- NULL # no visible binding for global variable from data.table
   egg_agedays <- egg_id <- egg_sex <- NULL # no visible binding for global variable from data.table
@@ -115,14 +116,20 @@ run_eggla_lmm <- function(
     )
   )
 
-  data <- data.table::setnames(
-    x = data.table::as.data.table(data),
-    old = c(
-      id_variable, age_years_variable, sex_variable,
-      weight_kilograms_variable, height_centimetres_variable
-    ),
-    new = c("egg_id", "egg_ageyears", "egg_sex", "WEIGHTKG", "HEIGHTCM")
-  )
+  if (is.null(bmi_variable)) {
+    data <- data.table::setnames(
+      x = data.table::as.data.table(data),
+      old = c(id_variable, age_years_variable, sex_variable,
+              weight_kilograms_variable, height_centimetres_variable),
+      new = c("egg_id", "egg_ageyears", "egg_sex", "WEIGHTKG", "HEIGHTCM")
+    )
+  } else {
+    data <- data.table::setnames(
+      x = data.table::as.data.table(data),
+      old = c(id_variable, age_years_variable, sex_variable, bmi_variable),
+      new = c("egg_id", "egg_ageyears", "egg_sex", "bmi")
+    )
+  }
   if (is.null(age_days_variable)) {
     data[
       j = egg_agedays := floor(egg_ageyears * 365.25)
@@ -165,51 +172,65 @@ run_eggla_lmm <- function(
     ))
   }
 
-  dt_long <- data.table::melt(
-    data = data.table::as.data.table(data)[
-      j = `:=`(
-        "egg_id" = as.character(egg_id),
-        "egg_ageyears" = egg_ageyears,
-        "egg_agedays" = egg_agedays,
-        "WEIGHTKG" = as.numeric(WEIGHTKG),
-        "HEIGHTCM" = as.numeric(HEIGHTCM),
-        "egg_sex" = as.integer(egg_sex)
-      )
-    ][
-      j = .SD,
-      .SDcols = c(required_id_variables, "WEIGHTKG", "HEIGHTCM")
-    ],
-    id.vars = required_id_variables,
-    measure.vars = c("WEIGHTKG", "HEIGHTCM"),
-    variable.name = "param",
-    value.name = "measurement",
-    variable.factor = FALSE
-  )
-
-  dt_long[
-    j = `:=`(
-      "clean" = growthcleanr::cleangrowth(
-        subjid = egg_id,
-        param = param,
-        agedays = egg_agedays,
-        sex = egg_sex,
-        measurement = measurement,
-        quietly = quiet,
-        parallel = parallel,
-        num.batches = parallel_n_chunks
-      )
+  if (is.null(bmi_variable)) {
+    dt_long <- data.table::melt(
+      data = data.table::as.data.table(data)[
+        j = `:=`(
+          "egg_id" = as.character(egg_id),
+          "egg_ageyears" = egg_ageyears,
+          "egg_agedays" = egg_agedays,
+          "WEIGHTKG" = as.numeric(WEIGHTKG),
+          "HEIGHTCM" = as.numeric(HEIGHTCM),
+          "egg_sex" = as.integer(egg_sex)
+        )
+      ][
+        j = .SD,
+        .SDcols = c(required_id_variables, "WEIGHTKG", "HEIGHTCM")
+      ],
+      id.vars = required_id_variables,
+      measure.vars = c("WEIGHTKG", "HEIGHTCM"),
+      variable.name = "param",
+      value.name = "measurement",
+      variable.factor = FALSE
     )
-  ]
-
-  dt_clean <- data.table::dcast(
-    data = dt_long[clean %in% "Include"], # Exclude all flags
-    formula = ... ~ param,
-    value.var = "measurement"
-  )[
-    j = `:=`("bmi" = WEIGHTKG / (HEIGHTCM / 100)^2)
+  
+    dt_long[
+      j = `:=`(
+        "clean" = growthcleanr::cleangrowth(
+          subjid = egg_id,
+          param = param,
+          agedays = egg_agedays,
+          sex = egg_sex,
+          measurement = measurement,
+          quietly = quiet,
+          parallel = parallel,
+          num.batches = parallel_n_chunks
+        )
+      )
+    ]
+  
+    dt_clean <- data.table::dcast(
+      data = dt_long[clean %in% "Include"], # Exclude all flags
+      formula = ... ~ param,
+      value.var = "measurement"
+    )[
+      j = `:=`("bmi" = WEIGHTKG / (HEIGHTCM / 100)^2)
+    ][
+      !is.na(bmi) # exclude missing BMI related to measurements exclusion
+    ]
+  } else {
+  dt_clean <- data.table::as.data.table(data)[
+    j = `:=`(
+      egg_id = as.character(egg_id),
+      egg_ageyears = as.numeric(egg_ageyears),
+      egg_agedays = as.numeric(egg_agedays),
+      egg_sex = as.integer(egg_sex),
+      bmi = as.numeric(bmi)
+    )
   ][
-    !is.na(bmi) # exclude missing BMI related to measurements exclusion
+    !is.na(bmi)
   ]
+}
 
   y_variable <- "log(bmi)"
   x_variable <- "egg_ageyears"
